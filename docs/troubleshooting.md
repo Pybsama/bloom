@@ -1,11 +1,29 @@
 ---
 title: Troubleshooting
-description: "Common Bloom errors, what they mean, and how to fix them."
+description: "Find the cause of common errors and recover from a failed apply."
 order: 6
 group: Guides
 ---
 
-Bloom reports failures as a single `Error:` line on stderr and exits with a non-zero status instead of printing a stack trace. This page lists the messages you are most likely to run into.
+If `bloom apply` failed, check which files changed before retrying. A new run can replace the [backups](./how-apply-works.md#backups) from the failed run.
+
+## Installation and setup
+
+### My shell can’t find Bloom
+
+Run `command -v bloom`. If it prints nothing or points to an old copy, check the [installation directory and PATH](./installation.md#install).
+
+### Apply succeeds but nothing changes
+
+Run `bloom peek -p`. Bloom skips the empty starter petal. [Link an existing file](./configuration.md#petals), make sure its mappings read the settings you changed, and reload the app if needed.
+
+### I can’t open an invalid config
+
+Bloom parses its config before launching the editor, so a syntax error can also stop `bloom edit`. Open `~/.config/bloom/config.json` directly in a text editor, fix the syntax, then try `bloom peek` again.
+
+### A palette or petal file is broken, but I need to edit my config
+
+`bloom edit` does not load external palette or petal files, so a broken file in `~/.config/bloom/palettes/` or `~/.config/bloom/petals/` does not block editing `~/.config/bloom/config.json`. Fix or remove the bad file before running filtered `bloom peek` or `bloom apply`. Bare `bloom peek` also shows the on-disk config without loading external files.
 
 ## Editor problems
 
@@ -27,14 +45,22 @@ The editor command started but exited unsuccessfully. Check the editor name and 
 
 ### `The Bloom config must define valid petals and mappings.`
 
-A petal is partially filled. Every petal must either be completely blank (the starter template) or configured with:
+Check that the inline `petals` array (when present) and each external petal file are valid. Every petal must either be completely blank (the starter template, inline only) or configured with:
 
-- a non-blank `name`;
-- a non-blank `path`;
-- at least one mapping, each with non-blank `from` and `to` values;
+- a non-blank `name`
+- a non-blank `path`
+- at least one mapping, each with non-blank `from` and `to` values
 - `format` omitted, empty, or a non-blank string.
 
-If you copied the starter petal to make a new one, fill in all of its required fields. See [Configuration](./configuration.md#blank-petals-and-validation).
+If you copied the starter petal to make a new one, fill in all of its required fields. For an external file in `~/.config/bloom/petals/<name>.json`, the filename supplies `name`, so the file must still have a nonblank `path` and at least one mapping. See [Configuration](./configuration.md#blank-petals-and-validation).
+
+### `Duplicate petal name '<name>' is defined in both ...`
+
+A petal with the same name exists in the inline `petals` array and in `~/.config/bloom/petals/<name>.json`. Rename or remove one definition. External petal filenames supply the name, so `zed.json` conflicts with an inline petal named `zed`.
+
+### `Invalid petal file '<path>' ...` or `Cannot read petal file '<path>': ...` / `Cannot read petal directory '<path>': ...`
+
+Fix the petal file’s syntax or required fields. The filename stem supplies the petal name; omit `name` or make it match the filename. Each file must contain one petal object with a nonblank `path`, optional `format`, and at least one mapping with nonblank `from` and `to`. A missing `~/.config/bloom/petals` directory is fine; an unreadable or non-directory path is reported instead.
 
 ### `Unknown format '<format>' for petal '<name>'.`
 
@@ -59,9 +85,31 @@ Replace `"json"` with whichever format that file actually uses.
 
 The destination file in `path` does not exist or cannot be read. Bloom edits existing config files and never creates app configs. Check the path, remember that only a leading `~` is expanded, and make sure the file exists before running `bloom apply`.
 
-### Destination path and backup folder
+### Where is my backup?
 
-If you are looking for the pre-apply contents of a file, check `<system temp>/bloom-<uid>/<petal-name>/previous.<extension>`. The folder comes from the petal’s name. Use the configured file’s extension or, for extensionless files, its format. Older versions used `previous.json` for every format. Check the modification time if both files exist. See [How apply works](./how-apply-works.md#backups) and [Files and environment](./files-and-environment.md).
+If you are looking for the pre-apply contents of a file, check `<system temp>/bloom-<uid>/<petal-name>/previous.<extension>`. The folder comes from the petal’s name. Use the configured file’s extension or, for extensionless files, its format. See [How apply works](./how-apply-works.md#backups) and [Files and environment](./files-and-environment.md).
+
+## Palette problems
+
+### `The Bloom config defines 'theme.active' ...`
+
+Remove the saved `theme.active` field from `config.json`. It is a computed alias for the selected entry in top-level `palettes` (`palettes.${theme.palette}`), built in memory from `theme.palette` and the combined palette definitions. It is never persisted. Keeping it in the file is rejected so it cannot shadow the computed value.
+
+### `Duplicate palette name '<name>' is defined in both ...`
+
+The same palette name exists in inline `palettes` and in an external palette file, or in two external sources. The error includes both locations, for example `config.json ('palettes.catppuccin')` and `~/.config/bloom/palettes/catppuccin.json`. Rename or remove one definition, then rerun. Nothing is written to app files, backups, or the saved selection while the duplicate exists.
+
+### `Invalid palette file '<path>' ...` or `Cannot read palette file '<path>' ...` / `Cannot read palette directory '<path>' ...`
+
+A `.json` file directly inside `~/.config/bloom/palettes/` is malformed, cannot be read, or is not a usable path. Palette files accept comments and trailing commas like `config.json`, but each must contain one JSON object (not an array, string, number, `null`, or empty file). Fix the syntax or permissions, rename/remove the file, or replace a non-directory path with a directory. A missing `~/.config/bloom/palettes` directory is valid and Bloom does not create it automatically; an unreadable or malformed existing directory is reported instead of being ignored. Fix the file, then rerun the command; palette preparation failures leave app files and backups unchanged.
+
+### `The Bloom config 'palettes' section must be an object ...` / `Palette '<name>' in 'palettes' must be a JSON object.`
+
+Inline `palettes` must be an object mapping nonblank palette names to JSON object definitions. Each palette can contain strings, numbers, booleans, arrays, or nested objects as needed by your mappings; it cannot be `null`, an array, or a scalar. Fix the shape in `config.json`.
+
+### `Active palette '<name>' is not defined in 'palettes'. Defined palettes: ...`
+
+`theme.palette` names a non-empty palette that is not defined in either inline `palettes` or `~/.config/bloom/palettes/*.json`. Fix the selected name, add the missing palette definition, or choose one of the listed palettes. Direct mappings such as `"from": "theme.palette"` do not require the palette to exist and keep working. An empty `theme.palette` is allowed for starter and font-only configs, but a mapping that needs `theme.active` (including the petal-scoped `active_palette` macro) or a palette lookup will fail until you select a defined palette.
 
 ## Mapping and dynamic path problems
 
@@ -73,7 +121,7 @@ A mapping's `from` path did not resolve to a value. Test the path directly:
 bloom peek -q 'font.face'
 ```
 
-Remember that `bloom peek -q` prints `undefined` for a missing static path, while `bloom apply` treats a missing mapping source as an error. If the path contains placeholders, make sure the referenced keys exist and contain a non-blank string or nonnegative integer.
+Remember that `bloom peek -q` prints `undefined` for a missing static path, while `bloom apply` treats a missing mapping source as an error. If the path contains placeholders, make sure the referenced keys exist and contain a non-blank string or nonnegative integer. For palette mappings, a missing `theme.active...` path (or an `active_palette` mapping macro that expands to one) usually means no palette is selected or that the petal name is missing from the palette; see [Palette problems](#palette-problems) and the errors in [Dynamic paths](./dynamic-paths.md#errors).
 
 ### `Missing reference '<name>' in '<template>'.`
 
@@ -81,7 +129,7 @@ A `${...}` placeholder pointed at a key that is absent from the config.
 
 ### `Malformed placeholder in '<template>'.`
 
-A placeholder is missing its key or braces, or contains a nested placeholder. Placeholders look like `${theme.palette}`; the referenced path is resolved once and may contain dots or array indexes such as `${active.names[0]}`.
+A placeholder is missing its key or braces, or contains a nested placeholder. Placeholders look like `${theme.palette}`; the referenced path is resolved once and may contain dots or array indexes such as `${choices.names[0]}`.
 
 ### `Reference '<name>' ... must be a nonblank string or a nonnegative integer.`
 
@@ -111,10 +159,10 @@ Ghostty values are written as single-line text with no leading or trailing white
 
 ### Invalid JSON, JSONC, or TOML syntax
 
-Bloom stops while staging the petal and leaves the file untouched. Fix the syntax in the destination file (comments and trailing commas are valid in JSONC, but not every JSON-like file accepts them) and run `bloom apply` again.
+Bloom stops while staging the petal and leaves the file untouched. Fix the syntax in the destination file (comments and trailing commas are valid in JSONC, but not every JSON-like file accepts them) and run `bloom apply` again. External palette and petal files use the same JSON-with-comments and trailing-comma policy as the Bloom config.
 
 ## Getting more detail
 
 - Run `bloom peek` to print the parsed config.
 - Use `NO_COLOR=1` or pipe output to a file for plain text without ANSI colors.
-- For contributor-facing debugging, the test suite is a good reference for expected behavior; see [Contributing](./contributing.md) and [Architecture](./architecture.md).
+- Before sharing output in a bug report, remove private settings, paths, and tokens. See [Contributing](./contributing.md).

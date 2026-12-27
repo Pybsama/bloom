@@ -1,11 +1,9 @@
 {
     "theme": {
         "palette": "",
-        "variant": "",
-        "presets": {
-            "palettes": {}
-        }
+        "variant": ""
     },
+    "palettes": {},
     "font": {
         "face": "",
         "size": 13

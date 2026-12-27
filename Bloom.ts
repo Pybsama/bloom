@@ -2,11 +2,15 @@ import { colorize } from "json-colorizer";
 import { peekPaths, type PeekOptions } from "./cli/options";
 import type { BloomConfig, Petal } from "./models/BloomConfig";
 import type { JsonContent, JsonValue } from "./models/Contents/JsonContent";
+import type { EffectiveConfig } from "./models/EffectiveConfig";
 import { JsonEditor } from "./services/Editors/JsonEditor";
+import { PaletteLoader } from "./services/PaletteLoader";
+import { PaletteResolver } from "./services/PaletteResolver";
+import { PetalLoader } from "./services/PetalLoader";
+import { PetalResolver } from "./services/PetalResolver";
 import { PetalBatch, type ResolvedMapping } from "./services/PetalBatch";
-import { readConfigPath } from "./utils/configPath";
 import * as fh from "./utils/file";
-import { isBlankPetal, isBloomConfig } from "./utils/validation";
+import { isBlankPetal, isBloomConfig, isConfiguredPetal, isPetalList } from "./utils/validation";
 
 /**
  * Reads Bloom's JSON/JSONC config and applies mappings to JSON, Ghostty, and TOML petals.
@@ -42,18 +46,21 @@ export class Bloom {
     /**
      * Prints the selections requested by `bloom peek` without opening an editor.
      *
-     * With no options, prints the complete config. Selections follow option
-     * declaration order, with repeated queries in the order given. Each value is
-     * formatted separately as JSON, with color when the terminal supports it.
+     * With no options, prints the on-disk config as parsed. Selections follow
+     * option declaration order, with repeated queries in the order given. Each
+     * value is formatted separately as JSON, with color when the terminal
+     * supports it. Selected paths resolve against the effective view, which
+     * includes inline and external palettes and petals plus the computed
+     * `theme.active`.
      * A missing static path prints `undefined`.
      * Bloom resolves all queries before printing the first result.
      *
      * @param options Controls which configuration values are printed.
      * @param options.petals Print the configured petals (`--petals` or `-p`).
-     * @param options.themes Print the defined theme presets (`--themes` or `-t`).
+     * @param options.themes Print all defined palettes (`--themes` or `-t`).
      * @param options.query A static or interpolated source path (`--query` or `-q`).
-     * @throws If a path is invalid, interpolation fails, or the temporary
-     * config clone cannot be removed.
+     * @throws If a path is invalid, interpolation fails, palette resolution
+     * fails, or the temporary config clone cannot be removed.
      *
      * @example Print the first petal's name, as in `bloom peek -q 'petals[0].name'`.
      * ```ts
@@ -64,8 +71,9 @@ export class Bloom {
     public async peek(options: PeekOptions = {}) {
         try {
             const paths = peekPaths(options);
-            const outputs = paths.length
-                ? paths.map(path => readConfigPath(this._config, path))
+            const effective = paths.length ? await this.effectiveConfig() : undefined;
+            const outputs = effective
+                ? paths.map(path => effective.readPath(path))
                 : [this._config.read()];
 
             const highlight = Bun.enableANSIColors
@@ -85,10 +93,13 @@ export class Bloom {
     /**
      * Applies configured values to every petal destination.
      *
-     * Overrides take effect before Bloom resolves placeholders in source paths.
-     * Bloom saves overrides to its own config only after every petal succeeds.
-     * A mapping error leaves all destinations and backups unchanged. A write
-     * failure during the commit can leave earlier destinations updated.
+     * Overrides are written to the persisted config clone before Bloom builds
+     * the effective view and resolves placeholders in source paths. Only the
+     * requested overrides can be saved; computed palette fields and external
+     * palette or petal entries are never written back. Bloom saves overrides to its own
+     * config only after every petal succeeds. A mapping error leaves all
+     * destinations and backups unchanged. A write failure during the commit can
+     * leave earlier destinations updated.
      *
      * @param args Config paths and optional JSON values to use for this run.
      * Entries whose value is `undefined` are ignored.
@@ -115,7 +126,9 @@ export class Bloom {
                 hasOverrides = true;
             }
 
-            await this.batch(this.config.petals.filter(petal => !isBlankPetal(petal)));
+            const effective = await this.effectiveConfig();
+            const petals = this.effectivePetals(effective);
+            await this.batch(petals, effective);
 
             if (hasOverrides) await this._config.apply(fh.CONFIG_PATH);
         } finally {
@@ -172,20 +185,59 @@ export class Bloom {
     }
 
     /**
-     * Resolves a petal's source paths against the current Bloom config.
+     * Loads external palettes and builds one effective view for this command.
+     *
+     * The persisted config clone is left untouched so computed fields and
+     * external palette definitions can never be written back accidentally.
+     *
+     * @returns The effective config view used for path lookups and mappings.
+     * @throws If palette files cannot be loaded or palette resolution fails.
+     */
+    private async effectiveConfig(): Promise<EffectiveConfig> {
+        const [externalPalettes, externalPetals] = await Promise.all([
+            new PaletteLoader(fh.PALETTES_DIR).load(),
+            new PetalLoader(fh.PETALS_DIR).load(),
+        ]);
+        const withPetals = new PetalResolver(
+            this._config,
+            externalPetals,
+            fh.CONFIG_PATH,
+        ).resolve();
+        return new PaletteResolver(
+            withPetals,
+            externalPalettes,
+            fh.CONFIG_PATH,
+        ).resolve();
+    }
+
+    /** Reads the combined inline and external petals from the effective view. */
+    private effectivePetals(config: EffectiveConfig): Petal[] {
+        const petals = config.readPath("petals");
+        if (!isPetalList(petals)) {
+            throw new TypeError("The Bloom config must define valid petals and mappings.");
+        }
+
+        return petals
+            .filter(petal => !isBlankPetal(petal) && isConfiguredPetal(petal as unknown as JsonValue))
+            .map(petal => petal as Petal);
+    }
+
+    /**
+     * Resolves a petal's source paths against the effective Bloom config.
      *
      * Each mapping receives its own copy of the selected value. This keeps
      * edits to a nested destination from changing a preset used elsewhere.
      *
      * @param petal The petal whose mappings should be resolved.
+     * @param config The effective config for this command.
      * @returns Destination paths paired with their values in declaration order.
      * @throws A {@link TypeError} identifying the petal and destination if a
      * source path is missing or interpolation fails.
      */
-    private resolveMappings(petal: Petal): ResolvedMapping[] {
+    private resolveMappings(petal: Petal, config: EffectiveConfig): ResolvedMapping[] {
         return petal.mappings.map(({ from, to }) => {
             try {
-                const value = readConfigPath(this._config, from);
+                const value = config.readPath(from, petal.name);
                 if (value === undefined)
                     throw new TypeError(`Bloom config path '${from}' does not exist.`);
 
@@ -203,11 +255,12 @@ export class Bloom {
      *
      * @param petals The petals in configuration order. When several target the
      * same file, each sees the edits prepared by the previous ones.
+     * @param config The effective config used to resolve mapping sources.
      * @throws If any mapping fails to resolve or the batch cannot be staged,
      * committed, or cleaned up.
      */
-    private async batch(petals: Petal[]): Promise<void> {
-        const plan = petals.map(petal => ({ petal, mappings: this.resolveMappings(petal) }));
+    private async batch(petals: Petal[], config: EffectiveConfig): Promise<void> {
+        const plan = petals.map(petal => ({ petal, mappings: this.resolveMappings(petal, config) }));
         const batch = new PetalBatch();
 
         try {

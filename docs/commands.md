@@ -1,27 +1,19 @@
 ---
 title: Commands
-description: "Every Bloom command, flag, output rule, and exit behavior — edit, peek, apply, and the global options."
+description: "Look up flags, examples, output, and exit codes for edit, peek, and apply."
 order: 7
 group: Reference
 ---
 
-Bloom has three commands — `bloom edit`, `bloom peek`, and `bloom apply` — plus global help and version flags.
+Run `bloom`, `bloom -h`, or `bloom --help` for the command menu. Add `--help` after a command for its options. Help and version output leave your config untouched.
 
-```sh
-bloom <command> [options]
-```
-
-Running `bloom` with no arguments prints the same help as `bloom --help` (or `-h`); unlike the real commands, help and version output never creates a config file. `bloom <command> --help` prints help for just that command. Unknown options and extra arguments are rejected.
-
-On a wide interactive terminal the help screen opens with Bloom's ASCII banner; when output is piped or the terminal is narrower than 60 columns, the banner is skipped and only usage is printed.
+In an interactive terminal at least 60 columns wide, the menu includes an ASCII banner. In narrower terminals and pipes, Bloom omits the banner and still prints the help text.
 
 ## bloom edit
 
-```sh
-bloom edit [-e <editor>]
-```
+**Usage** `bloom edit [-e <editor>]`
 
-Opens `~/.config/bloom/config.json` in an editor and waits for it to exit. If the config file is missing, Bloom creates it from the starter config before launching the editor.
+Opens `~/.config/bloom/config.json` in an editor and waits for it to exit. If the config file is missing, Bloom creates it from the starter config before launching the editor. `bloom edit` does not load external palette or petal files or resolve mappings, so a broken external file cannot block editing the main config.
 
 | Option | What it does |
 | --- | --- |
@@ -33,7 +25,7 @@ Editor selection order:
 2. `$VISUAL`
 3. `$EDITOR`
 
-If none is set, Bloom exits with an error explaining how to configure one. The value may include arguments, for example `VISUAL="code --wait"`; if the whole value is not a single executable found on `PATH`, Bloom splits it on whitespace and passes the remaining pieces as arguments. A non-zero editor exit is reported with its exit code.
+If none is set, Bloom exits with an error explaining how to configure one. The value may include arguments, for example `VISUAL="code --wait"`; if the whole value is not a single executable found on `PATH`, Bloom splits it on whitespace and passes the remaining pieces as arguments. Bloom reports the editor’s exit code if it fails.
 
 ```sh
 bloom edit
@@ -43,18 +35,18 @@ VISUAL="code --wait" bloom edit
 
 ## bloom peek
 
-```sh
-bloom peek [-p] [-t] [-q <path>]...
-```
+**Usage** `bloom peek [-p] [-t] [-q <path>]...`
 
-Prints the parsed config, or selected parts of it, as pretty-printed JSON. `peek` never writes to app files and never modifies the config file. If the config file is missing, it is first seeded from the starter config.
+Prints the entire config or selected values. If the config is missing, Bloom creates it from the starter template. It leaves existing config and app files alone. A successful query checks the source value only. It doesn’t validate the destination or preview changes to a file.
+
+With no flags, `bloom peek` prints the parsed on-disk config without loading external palette or petal files or adding the computed `theme.active` value. Any selected option builds one effective view for the command: inline `palettes` are combined with `~/.config/bloom/palettes/*.json`, inline `petals` are combined with `~/.config/bloom/petals/*.json` (filename stems supply petal names), and `theme.active` is computed in memory for the selected entry `palettes.${theme.palette}`. Mapping-only petal macros such as `active_palette` need a petal context, so `peek -q` uses the full `theme.active.<app>` path.
 
 | Option | What it prints |
 | --- | --- |
-| *(none)* | The entire config as JSON. |
-| `-p`, `--petals` | The `petals` array, including the mappings for each petal. |
-| `-t`, `--themes` | The `theme.presets.palettes` object — the defined theme presets. |
-| `-q <path>`, `--query <path>` | The value at a config path. May be repeated. Supports dot paths, array indexes like `petals[0].name`, and `${...}` placeholders. |
+| *(none)* | The entire on-disk config as JSON. |
+| `-p`, `--petals` | The combined `petals` array from `config.json` and `~/.config/bloom/petals/*.json`, including mappings. |
+| `-t`, `--themes` | The combined `palettes` object from inline definitions and external files. |
+| `-q <path>`, `--query <path>` | The value at a config path in the effective view. May be repeated. Supports dot paths, array indexes like `petals[0].name`, `${...}` placeholders, and `theme.active`/`palettes`. |
 
 Examples:
 
@@ -63,23 +55,23 @@ bloom peek
 bloom peek -p
 bloom peek -t
 bloom peek -q 'font.face'
-bloom peek -q 'theme.presets.palettes.${theme.palette}.starship'
 bloom peek -q 'font.face' -q 'font.size'
+bloom peek -q 'theme.active.zed.${theme.variant}'
 ```
+
+For palette queries, variants, and moving palettes to files, see [Dynamic paths](./dynamic-paths.md#preview-with-peek).
 
 ### Output rules
 
 - Each selected value is serialized separately with `JSON.stringify(value, null, 2)`. Passing several flags or repeated `-q` options prints several JSON documents one after another.
 - Selections follow the option declaration order `petals`, `themes`, `query`, regardless of the order you typed the flags. Repeated queries keep the order you gave them. For example, `bloom peek --query font --petals` prints the petals first, then the font value.
-- With a static `--query`, a missing path prints `undefined` rather than failing. With placeholders, a missing reference or invalid path is an error.
+- With a static `--query`, a missing path prints `undefined` rather than failing. With placeholders, a missing reference or invalid path is an error. Palette or petal resolution errors such as a missing active palette, duplicate name, or malformed external file fail the command and print no partial results.
 - All queries are resolved before the first result is printed. If one query fails, nothing is printed.
 - When stdout supports color, JSON output is highlighted with ANSI colors. Color is disabled when `NO_COLOR` is set to a non-empty value or `TERM=dumb`, and is not emitted to redirected output unless color is forced.
 
 ## bloom apply
 
-```sh
-bloom apply [-f <face>] [-s <size>] [-t <theme>] [-v <variant>]
-```
+**Usage** `bloom apply [-f <face>] [-s <size>] [-t <theme>] [-v <variant>]`
 
 Applies your config to every configured petal. Blank starter petals are skipped. Every mapping is resolved and every edit is staged before any destination or backup is touched — see [How apply works](./how-apply-works.md) for the full pipeline.
 
@@ -87,16 +79,20 @@ Applies your config to every configured petal. Blank starter petals are skipped.
 | --- | --- | --- | --- |
 | `-f`, `--font <face>` | `font.face` | string | Override the font face while applying. |
 | `-s`, `--size <number>` | `font.size` | number | Override the font size while applying. |
-| `-t`, `--theme <name>` | `theme.palette` | string | Override the active theme palette while applying. |
-| `-v`, `--variant <name>` | `theme.variant` | string | Override the theme variant while applying. |
+| `-t`, `--theme <name>` | `theme.palette` | string | Select a palette name before resolving mappings. |
+| `-v`, `--variant <name>` | `theme.variant` | string | Override the palette variant while applying. |
+
+Pass each override once, with a value. Use a finite number for `--size`. The current CLI can save unexpected values if an argument is missing, repeated, or invalid.
+
+This example sets the font, applies all mappings, and saves the new font after the app files have been updated.
 
 ```sh
-bloom apply
 bloom apply -f "JetBrains Mono"
-bloom apply -t kanagawa -v dragon
 ```
 
-Overrides take effect in memory before `${...}` placeholders are resolved, so mappings see the new values during this run. They are saved to `~/.config/bloom/config.json` only after every petal has updated successfully. If any mapping, staging step, or petal write fails, the config file is not updated.
+With the [dynamic paths example](./dynamic-paths.md), `bloom apply -t kanagawa -v italic` switches palettes and variant. The `-t` flag means **theme** for `apply` and **list palettes** for `peek`.
+
+Overrides take effect in memory before the effective view is built and before `${...}` placeholders are resolved, so mappings see the new values during this run. Mapping `from` paths may also use the petal-scoped `active_palette` macro. Only requested overrides are saved to `~/.config/bloom/config.json`, and only after every petal has updated successfully. Computed `theme.active` data and external palette or petal entries are never copied into the config file. If palette or petal resolution, any mapping, or any staging step fails, the config file and app files are not updated. If a write fails during the final commit, earlier petals may already be updated, but the config file is not updated.
 
 ## Global options
 
@@ -108,5 +104,5 @@ Overrides take effect in memory before `${...}` placeholders are resolved, so ma
 ## Exit behavior
 
 - Success exits with status `0`.
-- Failures print `Error: <message>` to stderr and exit with status `1` without dumping an internal stack trace.
-- When a failure happens during staging, no app files or backups change. If a failure happens during the final commit, earlier petals in config order may already be updated; see [How apply works](./how-apply-works.md#failure-behavior).
+- Command failures print an error to stderr and exit with status `1`. Argument errors such as an unknown option can also print usage information.
+- When palette resolution or staging fails, no app files, backups, or saved overrides change. If a failure happens during the final commit, earlier petals in config order may already be updated; see [How apply works](./how-apply-works.md#failure-behavior).

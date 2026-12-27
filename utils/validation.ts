@@ -1,4 +1,4 @@
-import type { BloomConfig } from "../models/BloomConfig";
+import type { BloomConfig, Petal } from "../models/BloomConfig";
 import type { JsonValue } from "../models/Contents/JsonContent";
 
 export function isNonEmptyString(value: unknown): value is string {
@@ -22,7 +22,7 @@ export function isBlankPetal(value: unknown): boolean {
         && value.mappings.length === 0;
 }
 
-function isConfiguredPetal(petal: JsonValue): boolean {
+export function isConfiguredPetal(petal: JsonValue): petal is Petal & JsonValue {
     return isRecord(petal)
         && isNonEmptyString(petal.name)
         && isNonEmptyString(petal.path)
@@ -36,8 +36,12 @@ function isConfiguredPetal(petal: JsonValue): boolean {
         );
 }
 
+export function isPetalList(value: unknown): value is Petal[] {
+    return Array.isArray(value)
+        && value.every(petal => isBlankPetal(petal) || isConfiguredPetal(petal as JsonValue));
+}
+
 export function isBloomConfig(value: JsonValue): value is BloomConfig & JsonValue {
     return isRecord(value)
-        && Array.isArray(value.petals)
-        && value.petals.every(petal => isBlankPetal(petal) || isConfiguredPetal(petal));
+        && isPetalList(value.petals);
 }

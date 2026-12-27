@@ -1,13 +1,13 @@
 ---
 title: Installation
-description: "Build and install Bloom with Git and Bun on macOS or Linux."
+description: "Build Bloom from source on macOS or Linux, verify the installation, and open your config."
 order: 2
 group: Getting started
 ---
 
 ## Install
 
-Install Git and [Bun](https://bun.com) on macOS or Linux, then run
+Install Git and [Bun](https://bun.com) first. In a terminal, switch to the directory where you want to keep the Bloom source code and run the following commands.
 
 ```sh
 git clone https://github.com/proudhAteR/bloom.git &&
@@ -27,32 +27,33 @@ If you previously installed Bloom in `~/.local/bin`, use `command -v bloom` to c
 
 ## Verify
 
-Run `bloom` to see the command menu:
+Check which executable your shell finds, then open the command menu.
 
 ```sh
+command -v bloom
 bloom
 ```
 
-On a wide interactive terminal the help screen opens with Bloom's ASCII banner; when output is piped or the terminal is narrow, you get the plain usage text. `bloom --help` and `bloom --version` do not create or modify your config.
+The menu includes the Bloom banner in terminals at least 60 columns wide. You can also run `bloom --help` or `bloom --version`. None of these commands creates a config file.
 
 ## First run
 
-`bloom edit` opens `~/.config/bloom/config.json` in your editor. If the file does not exist yet, Bloom creates it from the starter config in `config/base.json`. Existing configs are left untouched, including when you update Bloom later.
+Run this command to open `~/.config/bloom/config.json` in your editor.
 
 ```sh
 bloom edit
 ```
 
-`bloom peek` and `bloom apply` will also seed a missing config file before they run. Bloom never touches the config until you edit it or pass an override such as `bloom apply -f`.
+If you haven’t set `VISUAL` or `EDITOR`, specify an installed editor, such as `bloom edit -e nano`.
+
+The first time you run `edit`, `peek`, or `apply`, Bloom creates a missing config from its bundled template. The starter petal is blank, so applying it won’t update any apps. [Link an app](./configuration.md#petals) inline in `config.json` or in a file under `~/.config/bloom/petals/` before your first apply.
 
 ## Updating
 
-From your Bloom checkout, run
+Run the update from the Bloom source directory you cloned earlier.
 
 ```sh
 git pull --ff-only && ./install.sh
 ```
 
-Your existing config stays in place. Back up your app configs before running `bloom apply`.
-
-Ready to add an app? Head to [Configuration](./configuration.md).
+The installer replaces the executable and leaves your existing config in place. Bloom is still under active development, so config formats may change between updates and there is no automatic migration yet. Check the current [Configuration](./configuration.md) guide after updating.

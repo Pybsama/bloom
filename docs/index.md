@@ -1,41 +1,58 @@
 ---
 title: Introduction
-description: "Bloom keeps your preferences in one place. Each linked app is a petal, and one config keeps them all in sync."
+description: "Use Bloom to update settings across apps from one shared config."
 order: 1
 group: Getting started
 ---
 
-Bloom is a small command-line tool that keeps fonts, themes, and other settings in sync across the apps you use. Each linked app is a **petal**: a config file plus a handful of mappings that tell Bloom which settings to update.
+> [!WARNING]
+> Bloom is still being built and under active development. Expect breaking changes to its config format and behavior between updates; there is no automatic migration yet.
 
-Change a value once, run `bloom apply`, and every linked app follows. No more hopping between three config files just to change your font.
+Bloom is a command-line tool for sharing settings across apps. For example, your editor and terminal might use different keys for the same font. Store the font name once in Bloom and tell it where each app expects that value.
 
 ## How it works
 
-1. [Install Bloom](./installation.md) with Git and Bun.
-2. Point Bloom at your app configs in one JSON [config file](./configuration.md), linking each file as a petal.
-3. Preview values with `bloom peek`, then write every app at once with `bloom apply`.
+1. [Install Bloom](./installation.md) on macOS or Linux with Git and Bun.
+2. Run `bloom edit` to open [your config](./configuration.md). A **petal** links one existing app file to Bloom. Petals can live in the `petals` array in `config.json` or in `~/.config/bloom/petals/<name>.json`.
+3. Run `bloom peek -q 'font.face'` to check the saved font name. This only shows the source value. It doesn’t check the app file or show a diff.
+4. When you’re ready, run `bloom apply` to update all configured petals. Reload your apps if needed.
 
-A single petal looks like this:
+Here’s one entry for the `petals` array. Use the path to your own Ghostty file.
 
 ```json
 {
     "name": "ghostty",
-    "path": "~/.config/ghostty/config",
+    "path": "~/.config/ghostty/config.ghostty",
     "format": "ghostty",
     "mappings": [{ "from": "font.face", "to": "font-family" }]
 }
 ```
 
-That mapping reads `font.face` from Bloom's config and writes it to `font-family` in `~/.config/ghostty/config`.
+That mapping reads `font.face` from Bloom's config and writes it to `font-family` in `~/.config/ghostty/config.ghostty`.
 
-## What you get
+## Ways to organize your config
 
-- **One config, many petals** — link any number of apps to the same settings.
-- **Dynamic paths** — point a mapping at another part of your config with `${...}` placeholders, so one palette choice can fan out to every app.
-- **A few good formats** — JSON and JSONC, Ghostty's native `key = value` config, and TOML (comments stay put while values change).
-- **Safe writes** — every mapping is resolved and every edit is staged on a temporary copy before any app file or backup is touched.
-- **Backups on every apply** — the previous contents of each petal file are saved before Bloom overwrites it.
-- **Three small commands** — `bloom edit`, `bloom peek`, and `bloom apply`.
+- **Single file:** keep `palettes` and all petals in the `petals` array inside `config.json`. The array can contain as many petal objects as apps you want to update.
+- **One file per petal or palette:** save each petal as `~/.config/bloom/petals/<name>.json` and each palette as `~/.config/bloom/palettes/<name>.json`. The filenames supply their names, so petal files can omit `name`.
+- **Mixed:** combine inline entries with files in either folder. Bloom merges them in memory.
+
+In a petal mapping, `active_palette` is a petal-scoped macro for the selected palette’s value for that petal. For a petal named `ghostty`, `"from": "active_palette"` reads `theme.active.ghostty`; for a petal named `zed`, `"from": "active_palette.${theme.variant}"` reads `theme.active.zed.${theme.variant}`:
+
+```json
+{
+    "name": "zed",
+    "path": "~/.config/zed/settings.json",
+    "mappings": [
+        { "from": "active_palette.${theme.variant}", "to": "theme" }
+    ]
+}
+```
+
+See [Configuration](./configuration.md#configuration-styles) for a complete inline multi-petal example and [The `active_palette` macro](./configuration.md#the-active_palette-macro) for the expansion rules.
+
+## Before you apply
+
+Bloom supports [JSON, JSONC, Ghostty, and TOML](./supported-formats.md). It prepares all edits before changing any app files, then backs up and writes each file in order. A write failure can leave some files updated. [Backups](./how-apply-works.md#backups) live in temporary storage and the next run can replace them.
 
 ## Where to next
 

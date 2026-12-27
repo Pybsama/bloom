@@ -1,13 +1,13 @@
 ---
 title: Supported formats
-description: "JSON, JSONC, Ghostty, and TOML files are supported out of the box — here is how Bloom picks a format and edits each one."
+description: "Choose a file format and see how Bloom updates JSON, JSONC, Ghostty, and TOML settings."
 order: 8
 group: Reference
 ---
 
-Bloom edits the config files your apps already use. Values are written in place and the rest of the file is kept as intact as each format allows, so you do not need to restructure your configs.
+Each example below is one petal entry. It can live in your [`petals` array](./configuration.md#petals) or in `~/.config/bloom/petals/<name>.json` without the `name` field. Use paths that point to existing files and set the corresponding source values in Bloom.
 
-## Supported formats
+## Format names and extensions
 
 | `format` | Recognized extensions | Supports |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Bloom edits the config files your apps already use. Values are written in place 
 
 - Leave `format` out (or set it to `""`) and Bloom uses the extension of the configured `path`. Extension matching ignores case, so `settings.TOML` counts as `toml`.
 - `.jsonc` is treated as `json`.
-- Extensionless paths default to JSON, so keep `"format": "ghostty"` for `~/.config/ghostty/config`.
+- Extensionless paths default to JSON, so keep `"format": "ghostty"` for an older file named `~/.config/ghostty/config`. A file named `config.ghostty` works with or without that explicit format.
 - A non-empty `format` always wins over the extension. For example, a `.json` path with `"format": "toml"` is parsed and edited as TOML.
 - For other extensions, such as `.conf`, set `format` explicitly. Otherwise `bloom apply` fails with `Unknown extension '.conf' for petal '<name>'. Set its format explicitly.`
 - Format names are case-sensitive and must be one of `json`, `ghostty`, or `toml`.
@@ -35,13 +35,15 @@ The destination file must already exist. Bloom reads it, parses it, and edits it
     "name": "zed",
     "path": "~/.config/zed/settings.json",
     "mappings": [
-        { "from": "font.face", "to": "ui_font_family" },
-        { "from": "theme.palette", "to": "theme.name" }
+        { "from": "font.face", "to": "buffer_font_family" },
+        { "from": "font.size", "to": "buffer_font_size" }
     ]
 }
 ```
 
-- **`to` paths** use dot notation; array indexes work too, such as `languages.0.tab_size` or `languages[0].tab_size`.
+These [Zed settings](https://zed.dev/docs/reference/all-settings) control the editor font. Use the actual key names from your app’s config.
+
+- **`to` paths** use dot notation. For example, `editor.fontFamily` writes a nested key. For a literal key containing a dot, escape it as `"editor\\.fontFamily"` in JSON. Array indexes work too, as in `items[0].name`.
 - **Targeted edits.** Bloom applies changes to the original text rather than re-serializing the whole document, so comments, unrelated keys, and existing formatting stay intact.
 - **Formatting detection.** Indentation (spaces or tabs), indent width, and line endings (`\n` or `\r\n`) are detected from the source file when inserting new values.
 - **Root must be an object.** A JSON file whose root is an array can be parsed, but field mappings cannot be applied to it.
@@ -55,17 +57,16 @@ The destination file must already exist. Bloom reads it, parses it, and edits it
 ```json
 {
     "name": "ghostty",
-    "path": "~/.config/ghostty/config",
+    "path": "~/.config/ghostty/config.ghostty",
     "format": "ghostty",
     "mappings": [
         { "from": "font.face", "to": "font-family" },
-        { "from": "font.size", "to": "font-size" },
-        { "from": "theme.variant", "to": "theme" }
+        { "from": "font.size", "to": "font-size" }
     ]
 }
 ```
 
-That writes lines such as `font-family = JetBrains Mono` and `font-size = 13`.
+With the [example config](./configuration.md#petals), those mappings write `font-family = JetBrains Mono` and `font-size = 13`.
 
 - **Minimal changes.** Comments, blank lines, repeated keys, line endings, and spacing around the existing value are preserved. Bloom never reformats the whole file.
 - **Updates the last active assignment.** If `font-family` appears twice, the last uncommented assignment is updated. Lines starting with `#` are comments and are ignored, so a commented-out `# font-family = ...` is not updated.
@@ -83,13 +84,12 @@ That writes lines such as `font-family = JetBrains Mono` and `font-size = 13`.
     "name": "starship",
     "path": "~/.config/starship.toml",
     "mappings": [
-        { "from": "theme.palette", "to": "palette" },
-        { "from": "font.face", "to": "font.normal.family" }
+        { "from": "theme.palette", "to": "palette" }
     ]
 }
 ```
 
-With `theme.palette` set to `catppuccin_mocha`, the first mapping updates `palette`. The second updates `family` under `[font.normal]`, creating intermediate tables if they are missing.
+With `theme.palette` set to `catppuccin_mocha`, this mapping selects the corresponding palette. Define it in [Starship](https://starship.rs/config/) first. If different apps use different palette names, see [Dynamic paths](./dynamic-paths.md).
 
 - **`to` paths** use dot notation relative to the document root, for example `font.normal.family` or `statusline`.
 - **Comments are preserved.** Bloom patches the original TOML text using `@decimalturn/toml-patch`, so comments and multiline strings survive repeated edits. Whitespace may be adjusted by the patcher, especially around newly inserted values.

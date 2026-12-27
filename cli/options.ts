@@ -21,8 +21,8 @@ export const peek = {
     themes: {
         alias: "t",
         type: "boolean",
-        configPath: "theme.presets.palettes",
-        describe: "Print all the defined theme presets"
+        configPath: "palettes",
+        describe: "Print all defined palettes"
     },
     query: {
         alias: "q",
@@ -49,13 +49,13 @@ export const apply = {
         alias: "t",
         type: "string",
         configPath: "theme.palette",
-        describe: "Apply a given theme using one of the defined theme presets"
+        describe: "Override theme.palette with a defined palette name and apply"
     },
     variant: {
         alias: "v",
         type: "string",
         configPath: "theme.variant",
-        describe: "Apply a given variant for the applied theme"
+        describe: "Override theme.variant for the active palette and apply"
     }
 } as const satisfies Record<string, Options & { configPath: string }>;
 

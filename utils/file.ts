@@ -28,6 +28,12 @@ export async function ensurePrivateDirectory(path: string): Promise<void> {
 
 export const CONFIG_PATH = join(homedir(), ".config", "bloom", "config.json");
 
+/** Optional directory holding one JSON palette definition per file. */
+export const PALETTES_DIR = join(homedir(), ".config", "bloom", "palettes");
+
+/** Optional directory holding one JSON petal definition per file. */
+export const PETALS_DIR = join(homedir(), ".config", "bloom", "petals");
+
 /** Returns the directory containing one petal's temporary files and backup. */
 export function petalTempPath(name: string): string {
     return join(BLOOM_TEMP_PATH, sanitizeFileName(name));

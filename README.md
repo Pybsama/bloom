@@ -2,7 +2,12 @@
 
 # 🌸 Bloom
 
+> [!WARNING]
+> Bloom is still being built and is under active development. Its config format and behavior may change between updates, so expect breaking changes. There is no automatic config migration yet.
+
 Bloom keeps your preferences in one place. Each linked app is a **petal**: a config file with mappings that tell Bloom which settings to update.
+
+Keep everything in one `config.json` or split palettes and petals into `~/.config/bloom/palettes/*.json` and `~/.config/bloom/petals/*.json`; the two styles can be mixed. In a mapping’s `from` path, `active_palette` is a petal-scoped macro for the selected palette’s value for that petal. See [Configuration](./docs/configuration.md).
 
 ## Demo
 
@@ -41,7 +46,7 @@ In my [dotfiles](https://github.com/proudhAteR/dotconf) you can find a small she
 
 This implementation was supposed to be a simple POC because I was planning on using this project as a way to learn Rust. Unfortunately I did not really spend a lot of time reading [the Rust Book](https://doc.rust-lang.org/book/), so I was not feeling confident enough to start the implementation in Rust, but I really wanted to build this app.
 
-I hesitated a lot. I wanted to build it in C# first, and I even made a full vibe-coded POC, but I really ended up hating the codebase and the app itself. I tried again using Java because, as you are going to see in this codebase, I LOVE OOP. But I was not even able to successfully start the project.
+I hesitated a lot. I wanted to build it in C# first, and I even made a full vibe-coded POC, but I really ended up hating the codebase and the app itself. I tried again using Java because, as you are going to see in this codebase, I LOOOOOVE OOP <3. But I was not even able to successfully start the project.
 
 I thought about using Swift (God knows how much I love this language), but the simple thought of having to install Xcode made me throw up. So I decided to go with the simplest language I know: ***TypeScript***.
 
@@ -60,21 +65,14 @@ AI also made that cool ascii art you see when using the `bloom` command :3
 
 After implementing the first `FileEditor` (`JsonEditor`), I let Codex implement the Ghostty one, and OMG, it went so badly! I genuinely thought Sam Altman was trying to make me quit. The model was making some of the dumbest implementations I have ever seen, and it was saying some of the stupidest things I have ever read in my life.
 
+Codex also made moste of the validation code for the app, it thought of a lot of small thing I did not think of.
+
+In sum, yes I did use AI but I did not by any mean vibecode this project. I did however vibecode the landing page ;3 and tbh I did not think AI could be this good at understanding what I had in mind.
+I made 3 planning prompts with it and let it make the implementation and I was so surprised. The website had everything I had in mind.
+
 ![One more tiny revision: Codex suggests a special case instead of following JsonEditor](./ai-meme.svg)
 
-## What’s next?
-
-I only have a few things I’m thinking of implementing right now:
-
-- [ ] Add a JSON Schema for autocomplete in Bloom config. Link it via `$schema`, suggest registered petal formats, and retain runtime validation.
-- [ ] Add `bloom set <path> <value>` to save a single value in Bloom’s config without applying it to any petals.
-- [ ] Retrieve themes and fonts available on a system and give autocomplete when filling the config file.
-- [ ] Better feedback and visuals when commands run.
-- [ ] Create a small landing page and documentation for you guys to use the app.
-
-For the rest, I was hoping to let people give me ideas and even contribute to the project.
-
-### Will you rewrite it in Rust?
+### Will you rewrite it in Rust? 👀
 
 It is definitely something I want to do, but I do not know if it will ever be public. This is, in my opinion, a really good project for learning a language.
 

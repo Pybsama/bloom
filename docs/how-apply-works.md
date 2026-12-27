@@ -1,28 +1,28 @@
 ---
 title: How apply works
-description: "What happens during bloom apply: validation, staging on temporary copies, backups, symlinks, and what can fail partway through."
+description: "Learn when Bloom changes files, where to find backups, and what to check if a write fails."
 order: 5
 group: Guides
 ---
 
-`bloom apply` does more than write values in order. It resolves every mapping and stages every edit on a temporary copy before touching your real app files or their backups. This page walks through that pipeline and the guarantees it does and does not make.
+Bloom prepares every edit on a temporary copy. Once preparation succeeds, it writes files one at a time. If a write fails, Bloom stops and leaves any earlier changes in place.
 
 ## Step by step
 
-1. **Load the config.** Bloom seeds `~/.config/bloom/config.json` if it is missing, parses it, and validates the petal list. A blank starter petal is skipped; a partially filled one stops the run.
-2. **Apply command-line overrides.** Values from `-f`, `-s`, `-t`, and `-v` are written into an in-memory clone of the config first. They are not saved to disk yet.
-3. **Resolve every mapping.** For each configured petal in config order, Bloom reads each `from` path (expanding `${...}` placeholders as described in [Dynamic paths](./dynamic-paths.md)) and clones the value. A missing source path or interpolation error stops the run before any app file or backup changes.
+1. **Load the config.** Bloom creates `~/.config/bloom/config.json` if it’s missing, then parses the file and makes a temporary copy.
+2. **Apply overrides, build the effective view, and check petals.** Bloom sets values from `-f`, `-s`, `-t`, and `-v` in memory, loads optional `~/.config/bloom/palettes/*.json` and `~/.config/bloom/petals/*.json` files, and builds one effective view combining inline and external palettes and petals with the computed `theme.active` value for `palettes.${theme.palette}`. External petal filenames supply petal names. A saved `theme.active`, duplicate palette or petal names, invalid palette/petal shapes, and malformed/unreadable external files stop the run before any app file, backup, or saved selection changes. Bloom validates the combined petal list, skips blank inline petals, and stops if a petal is only partially filled.
+3. **Resolve every mapping.** For each configured petal in config order, Bloom expands a leading `active_palette` in `from` to `theme.active.<petal.name>`, reads each `from` path against the effective view (expanding `${...}` placeholders as described in [Dynamic paths](./dynamic-paths.md)), and clones the value. A missing source, invalid placeholder, or missing active palette stops the run before any app file or backup changes.
 4. **Stage every petal.** For each petal, Bloom:
    - chooses an editor from `format`, or infers it from the extension of `path`;
    - resolves `~` and follows symlinks on the destination path to find the real file;
    - reads the file once into memory as a snapshot, parses it, applies all mappings in memory, and writes the result to a temporary working file in the system temp directory.
 5. **Commit in config order.** For each staged petal, Bloom writes a backup of the bytes that petal started from, then writes the updated working file to the petal's destination path.
-6. **Save overrides.** Only after every petal has committed does Bloom write the overridden config values back to `~/.config/bloom/config.json`.
+6. **Save overrides.** Only after every petal has committed does Bloom write the overridden config values back to `~/.config/bloom/config.json`. Only the original clone is persisted; computed `theme.active` values and external palette or petal entries are never written into the config.
 7. **Clean up.** Temporary working copies are deleted, whether the run succeeded or failed. Backups stay behind.
 
 ## Backups
 
-Before a petal's destination is overwritten, its previous bytes are saved to a durable backup under the system temp directory:
+Before a petal's destination is overwritten, its previous bytes are saved to a backup under the system temp directory:
 
 ```text
 <system temp>/bloom-<uid>/<petal-name>/previous.<extension>
@@ -30,11 +30,12 @@ Before a petal's destination is overwritten, its previous bytes are saved to a d
 
 On Linux that is usually `/tmp/bloom-<uid>/<petal-name>/previous.<extension>`; on macOS it is under `$TMPDIR/bloom-<uid>/...`. Bloom keeps the extension from the configured path. For example, `starship.toml` becomes `previous.toml` and `settings.jsonc` becomes `previous.jsonc`. An extensionless file uses the editor format, so Ghostty’s `config` becomes `previous.ghostty`.
 
-- The backup folder is derived from the petal's `name`. Spaces and unusual characters are replaced with `-`; a blank name becomes `unknown`.
-- Each `bloom apply` replaces the matching backup with the file's contents from just before that run.
-- Give petals unique names. Two petals with the same name share a backup folder, so matching extensions can cause backups to overwrite each other.
+- The backup folder is derived from the petal's `name`. Bloom trims the name and replaces characters outside `A–Z`, `a–z`, `0–9`, `.`, `_`, and `-` with `-`.
+- Each time Bloom commits a petal, it replaces that petal’s backup with the snapshot it used for that edit.
+- Use names that stay unique after cleanup. For example, `my app` and `my-app` share a folder. If their backup extensions also match, the second backup replaces the first.
 - Backups live in the temp directory and may be cleared by your OS. Copy anything you want to keep somewhere else.
-- Pass `-f`/`-s`/`-t`/`-v` overrides only save to Bloom's config after all petals succeed; a failed apply leaves the config file untouched.
+
+To restore a file, **check the backup before running apply again**. Compare it with the destination and copy it back manually if it’s the version you want. See [Files and environment](./files-and-environment.md#temporary-files-and-backups) to locate it.
 
 ## Symlinks and shared destination files
 
@@ -44,17 +45,19 @@ If two petals point at the same real file — including two different symlinks t
 
 - edits chain in config order, so both petals' mappings land in the file;
 - the second petal's backup captures the file after the first petal's edits;
-- the first petal's backup still holds the original file.
+- the first petal’s backup still holds the original file if the backup paths are distinct.
 
 ## Failure behavior
 
 | When it fails | What happens |
 | --- | --- |
 | Config is invalid or a petal is partially filled | Nothing is written to app files or backups. |
+| Palette or petal configuration or an external file is invalid or duplicated | Nothing is written to app files, backups, or saved overrides. |
 | A mapping source path is missing or a placeholder is invalid | Nothing is written to app files or backups. |
-| A petal's destination file is missing, unreadable, or has invalid syntax | Nothing is written to app files or backups; earlier staged temp files are cleaned up. |
+| A petal's destination file is missing, unreadable, or fails to parse | Nothing is written to app files or backups; earlier staged temp files are cleaned up. |
 | A value is incompatible with a petal's format (for example, `null` for TOML) | Nothing is written to app files or backups. |
-| An I/O error happens during the final commit (for example, a permission error on a later petal) | Earlier petals in config order may already be updated, and later ones will not be written. |
+| An I/O error happens during the final commit (for example, a permission error on a later petal) | Earlier petals may already be updated. Check the failing file and its backup before retrying. Later petals are skipped. |
+| Saving overrides fails after the app files have been written | Check the Bloom config and app files separately. Bloom does not undo completed writes. |
 
 In other words, preparation is all-or-nothing, but the final commit is not transactional across files. If a commit fails partway through and some petals were already updated, the backups from that run hold the pre-apply contents for the petals that were committed.
 
