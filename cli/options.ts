@@ -35,6 +35,7 @@ export const apply = {
     font: {
         alias: "f",
         type: "string",
+        requiresArg: true,
         configPath: "font.face",
         describe: "Override font.face and save it after all petals update",
     },

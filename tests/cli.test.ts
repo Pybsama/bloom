@@ -332,6 +332,28 @@ describe("Bloom CLI", () => {
         expect(await Bun.file(join(folder, backup)).text()).toBe(original);
     });
 
+    test.each(["-f", "--font"])("rejects apply %s without a value before writing any files", async (flag) => {
+        const path = join(cwd, "settings.json");
+        const settings = '{"font":"Original"}';
+        const config = JSON.stringify({
+            font: { face: "Mono" },
+            petals: [{ name: "editor", path, mappings: [{ from: "font.face", to: "font" }] }],
+        });
+        await Bun.write(configPath, config);
+        await Bun.write(path, settings);
+
+        for (const rest of [[], ["--size", "14"]]) {
+            const result = await runCli(["apply", flag, ...rest]);
+            expect(result.exitCode).not.toBe(0);
+            // Yargs translates the error, but the last line still names the option.
+            const message = result.stderr.trim().split("\n").at(-1);
+            expect(message).toMatch(flag === "-f" ? /\bf\b/ : /\bfont\b/);
+            expect(await Bun.file(configPath).text()).toBe(config);
+            expect(await Bun.file(path).text()).toBe(settings);
+            expect(await Bun.file(join(root, tempName, "editor", "previous.json")).exists()).toBe(false);
+        }
+    });
+
     test("applies overrides before interpolation and preserves objects across shared destinations", async () => {
         const path = join(cwd, "app.json");
         const link = join(cwd, "app-link.json");
