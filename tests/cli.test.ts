@@ -55,6 +55,26 @@ async function runCli(args: string[], overrides: Record<string, string | undefin
     return { exitCode, stdout, stderr };
 }
 
+async function applyInTerminal() {
+    const drained = Promise.withResolvers<void>();
+    let output = "";
+    const child = Bun.spawn([process.execPath, entryPoint, "apply"], {
+        cwd,
+        env: { ...process.env, HOME: home, TMPDIR: root },
+        terminal: {
+            data(_, chunk) { output += Buffer.from(chunk).toString(); },
+            exit() { drained.resolve(); },
+        },
+    });
+    try {
+        const exitCode = await child.exited;
+        await drained.promise;
+        return { exitCode, output: output.trim() };
+    } finally {
+        child.terminal?.close();
+    }
+}
+
 async function expectNoWorkingCopies() {
     const files = await readdir(join(root, tempName), { recursive: true });
     expect(files.filter(file => file.endsWith(".tmp"))).toEqual([]);
@@ -145,6 +165,37 @@ describe("Bloom CLI", () => {
         expect(isBloomConfig(baseConfig)).toBe(true);
     });
 
+    test("redirected apply stays silent with the starter config", async () => {
+        expect(await runCli(["apply"])).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    });
+
+    test.skipIf(process.platform === "win32")("interactive apply counts petals only after success", async () => {
+        expect(await applyInTerminal()).toEqual({
+            exitCode: 0,
+            output: "No petals configured. Run bloom edit to add one.",
+        });
+
+        const path = join(cwd, "settings.json");
+        await Bun.write(path, "{}");
+        const first = { name: "one", path, format: "json", mappings: [{ from: "font.face", to: "face" }] };
+        const second = { name: "two", path, format: "json", mappings: [{ from: "font.size", to: "size" }] };
+        const config = { ...baseConfig, font: { face: "Private font", size: 15 }, petals: [...baseConfig.petals, first] };
+        await Bun.write(configPath, JSON.stringify(config));
+        expect(await applyInTerminal()).toEqual({ exitCode: 0, output: "Applied 1 petal." });
+
+        config.petals.push(second);
+        await Bun.write(configPath, JSON.stringify(config));
+        expect(await applyInTerminal()).toEqual({ exitCode: 0, output: "Applied 2 petals." });
+        expect(await Bun.file(path).json()).toEqual(config.font);
+
+        second.mappings[0]!.from = "missing";
+        await Bun.write(configPath, JSON.stringify(config));
+        const failed = await applyInTerminal();
+        expect(failed.exitCode).toBe(1);
+        expect(failed.output).toContain("does not exist");
+        expect(failed.output).not.toContain("Applied");
+    });
+
     test("skips blank petals and infers a format left empty on a configured petal", async () => {
         const path = join(cwd, "app.toml");
         const config = {
@@ -157,7 +208,7 @@ describe("Bloom CLI", () => {
         await Bun.write(configPath, JSON.stringify(config));
         await Bun.write(path, 'color = "red"\n');
 
-        expect((await runCli(["apply"])).exitCode).toBe(0);
+        expect(await runCli(["apply"])).toEqual({ exitCode: 0, stdout: "", stderr: "" });
         expect(await Bun.file(path).text()).toBe('color = "blue"\n');
         expect(await Bun.file(configPath).json()).toEqual(config);
     });

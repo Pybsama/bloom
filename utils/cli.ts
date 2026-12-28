@@ -31,6 +31,14 @@ export function menu(): string {
     return `${banner}\n${usage}`;
 }
 
+/** Keep scripts and redirected output quiet after a successful apply. */
+export function reportApplied(count: number): void {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) return;
+    console.log(count === 0
+        ? "No petals configured. Run bloom edit to add one."
+        : `Applied ${count} ${count === 1 ? "petal" : "petals"}.`);
+}
+
 /** Reports a CLI failure without exposing an internal stack trace. */
 export function report(error: unknown): void {
     const detail = error instanceof Error ? error.message : String(error);

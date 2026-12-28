@@ -75,6 +75,8 @@ For palette queries, variants, and moving palettes to files, see [Dynamic paths]
 
 Applies your config to every configured petal. Blank starter petals are skipped. Every mapping is resolved and every edit is staged before any destination or backup is touched — see [How apply works](./how-apply-works.md) for the full pipeline.
 
+When both input and output are terminals, a successful run prints the number of petals applied. Two petals that update the same file count as two. With no configured petals, Bloom suggests running `bloom edit` to add one. Redirecting input or output suppresses the summary.
+
 | Option | Config path | Type | What it does |
 | --- | --- | --- | --- |
 | `-f`, `--font <face>` | `font.face` | string | Override the font face while applying. |

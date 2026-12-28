@@ -103,7 +103,7 @@ export class Bloom {
      *
      * @param args Config paths and optional JSON values to use for this run.
      * Entries whose value is `undefined` are ignored.
-     * @returns A promise that resolves after all petals have been processed.
+     * @returns The number of configured petals applied, including those sharing a destination.
      * @throws If the configuration or a mapping is invalid, or a petal cannot be
      * cloned, backed up, updated, or cleaned up.
      *
@@ -117,7 +117,7 @@ export class Bloom {
      * await bloom.apply({ "font.face": "SF Mono" });
      * ```
      */
-    public async apply(args: Record<string, JsonValue | undefined> = {}): Promise<void> {
+    public async apply(args: Record<string, JsonValue | undefined> = {}): Promise<number> {
         try {
             let hasOverrides = false;
             for (const [path, value] of Object.entries(args)) {
@@ -131,6 +131,7 @@ export class Bloom {
             await this.batch(petals, effective);
 
             if (hasOverrides) await this._config.apply(fh.CONFIG_PATH);
+            return petals.length;
         } finally {
             await this.clean();
         }

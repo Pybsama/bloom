@@ -3,7 +3,7 @@ import { hideBin } from "yargs/helpers";
 import { version } from "../package.json";
 import { Bloom } from "../Bloom";
 import * as opt from "../cli/options";
-import { menu, run } from "../utils/cli";
+import { menu, reportApplied, run } from "../utils/cli";
 
 export const argv = hideBin(process.argv);
 
@@ -37,7 +37,8 @@ export const cli = yargs(argv)
         (cmd) => run(async () => {
             const overrides = opt.override(cmd);
             const bloom = await Bloom.create();
-            await bloom.apply(overrides);
+            const count = await bloom.apply(overrides);
+            reportApplied(count);
         }),
     )
     .example("bloom edit -e nano", "Edit your config with Nano")
