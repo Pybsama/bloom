@@ -19,9 +19,13 @@ test("reject invalid versions, downgrades and metadata-only changes", () => {
 
 // Run the actual workflow shell with a local stand-in for every GitHub call.
 const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/release.yml").text()) as {
-    jobs: { release: { steps: { id?: string; run: string }[] } };
+    jobs: {
+        release: { steps: { id?: string; run: string }[] };
+        "sync-dev": { steps: { run: string }[] };
+    };
 };
 const publish = workflow.jobs.release.steps.find(step => step.id === "publish")!.run;
+const syncDev = workflow.jobs["sync-dev"].steps[0]!.run;
 
 function simulateRelease(head: string, tagSha: string, state = "missing") {
     const mock = `
@@ -89,6 +93,51 @@ test("stop before tagging damaged assets and leave partial drafts for review", (
     for (const result of [simulateRelease("tested", "", "corrupt"), simulateRelease("tested", "tested", "draft")]) {
         expect(result.code).not.toBe(0);
         expect(result.output).not.toMatch(/POST|release create/);
+    }
+});
+
+function simulateSync(status: string, main = "tested", existing = "") {
+    const mock = `
+        gh() {
+            case "$1 $2" in
+                "api repos/test/bloom/git/ref/heads/main") echo "$MAIN_SHA" ;;
+                "api repos/test/bloom/git/ref/heads/dev") echo "dev-sha" ;;
+                "api repos/test/bloom/compare/dev-sha...$MAIN_SHA") echo "$STATUS" ;;
+                "pr list") echo "$EXISTING" ;;
+                "pr create") echo "$*" ;;
+                *) exit 2 ;;
+            esac
+        }
+    `;
+    const result = Bun.spawnSync(["bash", "-c", mock + syncDev], {
+        env: {
+            PATH: process.env.PATH, GH_REPO: "test/bloom", GITHUB_SHA: "tested",
+            MAIN_SHA: main, STATUS: status, EXISTING: existing,
+        },
+    });
+    return { code: result.exitCode, output: result.stdout.toString() };
+}
+
+test("open a merge-commit sync PR from main into dev without duplicating it", () => {
+    for (const status of ["identical", "behind"]) {
+        const result = simulateSync(status);
+        expect(result.code).toBe(0);
+        expect(result.output).not.toContain("pr create");
+    }
+    for (const status of ["ahead", "diverged"]) {
+        const result = simulateSync(status);
+        expect(result.code).toBe(0);
+        expect(result.output).toContain("pr create --repo test/bloom --base dev --head main");
+        expect(result.output).toContain("--title Sync dev with main after release");
+        expect(result.output).toContain("Merge with a merge commit, not squash.");
+    }
+    const existing = simulateSync("ahead", "tested", "12");
+    expect(existing.code).toBe(0);
+    expect(existing.output).toContain("Pull request #12 already syncs dev with main.");
+    expect(existing.output).not.toContain("pr create");
+    for (const result of [simulateSync("ahead", "newer"), simulateSync("unknown")]) {
+        expect(result.code).toBe(1);
+        expect(result.output).not.toContain("pr create");
     }
 });
 

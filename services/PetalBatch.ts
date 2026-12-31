@@ -6,9 +6,15 @@ import type { JsonValue } from "../models/Contents/JsonContent";
 import { fileFromPath, petalBackupPath, resolveFilePath } from "../utils/file";
 import { GhosttyEditor } from "./Editors/GhosttyEditor";
 import { JsonEditor } from "./Editors/JsonEditor";
+import { ShellEditor } from "./Editors/ShellEditor";
 import { TomlEditor } from "./Editors/TomlEditor";
 
-const editors = { json: new JsonEditor(), ghostty: new GhosttyEditor(), toml: new TomlEditor() };
+const editors = {
+    json: new JsonEditor(),
+    ghostty: new GhosttyEditor(),
+    shell: new ShellEditor(),
+    toml: new TomlEditor(),
+};
 
 /** A destination path paired with a copy of the value selected from Bloom's config. */
 export interface ResolvedMapping {
@@ -109,6 +115,8 @@ export class PetalBatch {
     /**
      * Selects the editor for a petal. An empty or omitted format uses the
      * configured path's extension, even when the path is a symlink.
+     * Annotated shell files need an explicit `shell` format unless the
+     * configured path ends in `.shell`.
      *
      * @throws A {@link TypeError} if no editor supports the selected format.
      */

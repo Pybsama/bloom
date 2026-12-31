@@ -1,0 +1,34 @@
+name: Rebuild Bloom documentation
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**"]
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request a website build from Cloudflare
+        env:
+          HOOK: ${{ secrets.BLOOM_DOCS_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          if [[ "$HOOK" != https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/?* ]]; then
+            echo "::error::Configure BLOOM_DOCS_DEPLOY_HOOK as described in .github/docs-deployment.md."
+            exit 1
+          fi
+          # Cloudflare's build receipt can omit the target configured on the hook.
+          if ! curl --fail --silent --show-error --max-time 30 --request POST "$HOOK" |
+            jq -er '
+              select(.success == true) | .result | objects
+              | select((has("branch") | not) or .branch == "main")
+              | select((has("worker") | not) or .worker == "bloom-website")
+              | .build_uuid | strings | select(length > 0)
+              | "Cloudflare accepted website build \(.)"'; then
+            echo "::error::Could not confirm the website build. Check the deploy hook and Cloudflare build history before retrying." >&2
+            exit 1
+          fi

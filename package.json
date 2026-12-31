@@ -1,13 +1,14 @@
 {
     "name": "bloom",
-    "version": "0.2.0-alpha.2",
+    "version": "0.3.0-alpha.1",
     "license": "MIT",
     "module": "index.ts",
     "type": "module",
     "private": true,
     "scripts": {
         "test": "bun test",
-        "start": "bun run index.ts"
+        "start": "bun run index.ts",
+        "build": "bun build --compile --minify index.ts --outfile dist/bloom"
     },
     "devDependencies": {
         "@types/bun": "latest",

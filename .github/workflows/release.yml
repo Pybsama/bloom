@@ -73,3 +73,51 @@ jobs:
           gh release create "$TAG" --verify-tag --target "$GITHUB_SHA" \
             --title "Bloom $TAG" --generate-notes --prerelease="$PRERELEASE" \
             "${archives[@]}" checksums.txt
+
+  sync-dev:
+    name: Open dev sync pull request
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open a pull request from main into dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          main=$(gh api "$api/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "::error::This run no longer targets the tip of main."
+            exit 1
+          fi
+          dev=$(gh api "$api/git/ref/heads/dev" --jq .object.sha)
+          status=$(gh api "$api/compare/$dev...$main" --jq .status)
+          case "$status" in
+            identical|behind)
+              echo "dev already contains main."
+              exit 0
+              ;;
+            ahead|diverged)
+              ;;
+            *)
+              echo "::error::Unexpected comparison status: $status"
+              exit 1
+              ;;
+          esac
+          existing=$(gh pr list --repo "$GH_REPO" --base dev --head main --state open \
+            --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            echo "Pull request #$existing already syncs dev with main."
+            exit 0
+          fi
+          gh pr create --repo "$GH_REPO" --base dev --head main \
+            --title "Sync dev with main after release" \
+            --body "Bring the published release merge from main into dev so dev stays up to date. Merge with a merge commit, not squash."
+          echo "Opened pull request to sync dev with main."

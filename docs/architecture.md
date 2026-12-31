@@ -18,6 +18,7 @@ cli/
 config/
   base.json                 Starter config bundled into the binary
 models/
+  BloomAnnotation.ts        Shared literal rendering and validation contract
   BloomConfig.ts            Config, petal, mapping, and format types
   EffectiveConfig.ts        Read-only effective config view, petal-scoped active_palette macro, and active-palette diagnostics
   Palette.ts                Palette definitions and loaded palette file types
@@ -25,7 +26,11 @@ models/
     FileContent.ts          Abstract base for editable documents
     JsonContent.ts          JSON/JSONC document model
     GhosttyContent.ts       Line-preserving Ghostty document model
+    ShellContent.ts         Indexed annotations and editable shell lines
     TomlContent.ts          TOML document model
+  SourceLines.ts            Exact text and line-ending splitting/joining
+  Shell/
+    ShellAnnotation.ts      Inline shell markers and literal validation
 services/
   PaletteLoader.ts          Optional external palette file loader
   PaletteResolver.ts        Builds combined palettes and computed theme.active
@@ -36,6 +41,7 @@ services/
     FileEditor.ts           Abstract base that parses and clones files
     JsonEditor.ts           Bun.JSONC parser -> JsonContent
     GhosttyEditor.ts        Line parser -> GhosttyContent
+    ShellEditor.ts          UTF-8 shell source -> ShellContent
     TomlEditor.ts           TOML parser -> TomlContent
 utils/
   cli.ts                    ASCII banner/menu, color, error reporting
@@ -88,8 +94,9 @@ Validation uses a small set of guards in `utils/validation.ts`: a petal is eithe
 
 Bloom separates **what a file contains** from **how it is read and cloned**:
 
-- **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `read()`, `set()`, `apply()`, `cleanup()`, and `backup()`. Subclasses implement format-specific parsing results, field updates, and serialization while preserving comments and formatting as far as the format allows.
-- **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements the shared `clone()` flow: ask the subclass to parse the source into content; only after parsing succeeds, write the exact snapshot bytes to the temporary working file. Concrete editors (`JsonEditor`, `GhosttyEditor`, `TomlEditor`) only implement `parse()`.
+- **`FileContent<TData, TPath, TValue>`** (`models/Contents/FileContent.ts`) owns the captured `snapshot` bytes, temporary file path, display name, `cleanup()` and `backup()`. Subclasses provide `data`, `read()`, `set()` and `apply()`. JSON, TOML and Ghostty expose a writable `data` field. Shell keeps its lines and annotation index in private fields and returns a copy through `data`. Use `set()` to record edits for serialization.
+- **`FileEditor<T>`** (`services/Editors/FileEditor.ts`) implements `clone()`. Each editor implements `parse()` to validate the file and return its content. Once parsing succeeds, `clone()` writes the exact snapshot bytes to the temporary working file.
+- **`SourceLines`** (`models/SourceLines.ts`) splits and rejoins source text while preserving original line endings.
 - **`PetalBatch`** owns editor selection and the stage/commit lifecycle.
 - **`PaletteLoader`**, **`PaletteResolver`**, **`PetalLoader`**, **`PetalResolver`**, and **`EffectiveConfig`** load optional palette and petal files, validate and combine them with the persisted config, and expose read-only path lookups with active-palette diagnostics.
 
@@ -99,13 +106,71 @@ Current format-specific behavior:
 | --- | --- | --- |
 | `JsonContent` | `dot-prop` paths over parsed JSON; remembers mutations | `jsonc-parser` edits the snapshot using the detected indentation and line endings |
 | `GhosttyContent` | Parsed line objects; looks up/updates the last active assignment | Rebuilds text from original line strings plus replacements/appends; preserves comments and endings |
+| `ShellContent` | Looks up existing literals by unique annotation key | Joins the edited lines with their original endings and optional UTF-8 byte order mark |
 | `TomlContent` | `dot-prop` paths over parsed tables; rejects `null` recursively | `@decimalturn/toml-patch` patch of the original text, preserving comments |
+
+## Inline annotations
+
+`BloomAnnotation` recognizes the shared `bloom:key` convention. A subclass calls `findMarker(line, comment)` with its line comment delimiter. The helper returns the key, the source before the marker and the exact marker text including whitespace. It ignores full-line comments.
+
+The subclass splits the source into a literal and its surrounding text. It passes these to the base constructor as an `AnnotationParts` object with named fields for `key`, `value`, `prefix` and `suffix`. Calling `render(value)` runs the subclass's `validate()` method and returns a new line. The original annotation stays unchanged.
+
+`ShellAnnotation` calls `findMarker(line, "#")` and keeps its assignment and literal patterns in the shell model. Its `ShellAnnotationParts` extends `AnnotationParts` with the literal kind. This determines how `formatValue()` converts a mapped scalar to text and how `render()` validates it. Other formats can implement validation without regular expressions.
+
+```ts
+const line = 'FONT_FAMILY="Mono"  # bloom:family';
+const font = ShellAnnotation.parse(line);
+
+font?.key;                    // "family"
+font?.value;                  // "Mono"
+font?.render("Example Mono"); // 'FONT_FAMILY="Example Mono"  # bloom:family'
+```
+
+Pass one line without its ending to `parse()`. When working with a file, use `SourceLines.split()` and pass each line's `text`. Keep its `ending` for `SourceLines.join()`. Quotes, indentation, spacing and the marker stay in place across repeated edits.
+
+### Shell marker and literal rules
+
+A marker starts with a space or tab followed by `# bloom:key` at the end of the line. Keys accept ASCII letters, digits, underscores, dots and hyphens. A dot is part of the key. Trailing spaces and tabs are preserved. Blank lines, full-line comments and lines without a valid trailing marker return `undefined`.
+
+| Example | Supported form |
+| --- | --- |
+| `FONT_SIZE=12  # bloom:size` | Bash, Zsh and POSIX sh use a single assignment with no spaces around `=`. A space after `=` can put the next word in command position. |
+| `set -g FONT_SIZE 12  # bloom:size` | Fish uses `set` with optional [scope and export flags](./supported-formats.md#supported-lines), a variable name and one literal. |
+| `$FontSize = 12  # bloom:size` | PowerShell uses a dollar-prefixed variable with optional spacing around `=`. Bloom accepts only decimal numbers unquoted because bare words can invoke commands. |
+
+The same check applies to the original literal and each replacement. Bare values must be nonempty and use ASCII letters, digits or `_.,:/@+-`. Matching single or double quotes also allow spaces, `#` and the empty string. For example, use `COLOR="#123456" # bloom:accent` for a hex color with a leading hash.
+
+A valid marker on an unsupported expression throws a `TypeError`. Examples include variable expansions, command substitutions, escaped quotes, multiple values and a second marker. Bloom never executes the script or checks for installed programs.
+
+The model examines one line at a time. It cannot detect a surrounding here-document, multiline string or continued command. Place markers only on standalone settings whose values are data. The model does not validate the whole script or determine how a program will interpret a value later.
+
+### Editing an annotated shell file
+
+`PetalBatch` selects `ShellEditor` for [shell petals](./supported-formats.md#shell). Shell files use the same staging, backup and cleanup flow as other formats. If `theme.sh` contains the `# bloom:family` line above, you can preview an edit in a temporary working copy.
+
+```ts
+const content = await new ShellEditor().clone("theme.sh");
+try {
+    content.set("family", "Example Mono");
+    await content.apply(content.tmp);
+    console.log(await Bun.file(content.tmp).text());
+} finally {
+    await content.cleanup();
+}
+```
+
+`ShellEditor` captures the original bytes once. It rejects invalid UTF-8 and keeps any byte order mark separate so the first line can carry a marker. `ShellContent` indexes each annotation by its exact, case-sensitive key. Duplicate keys and unsupported annotated expressions fail before `clone()` creates the temporary file.
+
+- `read()` and `data` each return a copy of the current shell lines. Editing that copy leaves the document unchanged. Use `set()` for edits and read again to see the result.
+- `read(key)` returns the current unquoted text or `undefined` for a missing key.
+- `set(key, value)` accepts strings, booleans and finite numbers. It converts the value to text and validates it against the original literal's quoting rules before changing the line. A missing key or invalid value throws and leaves previous edits intact.
+- `apply(file)` writes to the supplied destination. Passing `content.tmp` keeps the source file untouched. The snapshot always holds the original bytes.
 
 ## Adding a format or editor
 
 To teach Bloom a new config format:
 
-1. **Add the format name.** Add the string literal to `PetalFormat` in `models/BloomConfig.ts`. (The union currently also lists `"css"` as an unregistered placeholder; it produces `Unknown format` until an editor is wired up.)
+1. **Add the format name.** Add the string literal to `PetalFormat` in `models/BloomConfig.ts`. The CLI requires a separate editor registration in step 4.
 2. **Create the content model.** Add `models/Contents/<Name>Content.ts` extending `FileContent`, implementing `read`, `set`, and `apply`, plus any parser helper under `utils/`. Decide how it handles comments, value types, and formatting.
 3. **Create the editor.** Add `services/Editors/<Name>Editor.ts` extending `FileEditor` and implement `parse(source, app)` to capture the snapshot, parse it, and return your content class.
 4. **Register the editor and extension.** Import it into the `editors` map in `services/PetalBatch.ts`, and update `PetalBatch.ext()` if the format should be inferred from a new extension. If multiple extensions map to it, handle that there (`.jsonc` currently maps to `json`).
@@ -126,6 +191,10 @@ bun test
 - `tests/paletteFiles.test.ts` covers optional external palette directories: missing/empty directories, deterministic loading, comment/trailing-comma policy, ignored entries, mixed/duplicate sources, malformed files, and filesystem errors.
 - `tests/petalFiles.test.ts` covers optional external petal directories: filename-derived names, missing/empty directories, deterministic loading, mixed/duplicate sources, validation, and filesystem errors.
 - `tests/ghostty.test.ts` covers the Ghostty line parser and content updates (comments, repeated keys, empty values, line endings).
+- `tests/bloomAnnotation.test.ts` covers shared marker recognition with several comment delimiters, format-specific validation and immutable rendering.
+- `tests/shellAnnotation.test.ts` covers marker recognition, literal validation, repeated edits, quoting and line endings.
+- `tests/shellContent.test.ts` covers literal keys, duplicate and missing annotations, value conversion and failed edits.
+- `tests/services/Editors/ShellEditor.test.ts` covers exact snapshots, UTF-8 validation, byte order marks, preview files and cleanup.
 - `tests/services/Editors/JsonEditor.test.ts` covers file utilities and `JsonContent`/`JsonEditor` behavior: JSONC comments, nested and array paths, invalid indexes, non-container traversal, snapshot isolation, backups, and cleanup.
 
 There is no lint or format script configured. Match the existing four-space indentation, double quotes, and JSDoc style in the surrounding files.

@@ -77,6 +77,8 @@ Applies your config to every configured petal. Blank starter petals are skipped.
 
 When both input and output are terminals, a successful run prints the number of petals applied. Two petals that update the same file count as two. With no configured petals, Bloom suggests running `bloom edit` to add one. Redirecting input or output suppresses the summary.
 
+Bloom updates files without reloading running apps. If an app still shows the old settings after `bloom apply`, [reload its configuration or restart it](./how-apply-works.md#reloading-apps).
+
 | Option | Config path | Type | What it does |
 | --- | --- | --- | --- |
 | `-f`, `--font <face>` | `font.face` | string | Override the font face while applying. |

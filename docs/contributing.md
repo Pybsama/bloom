@@ -68,6 +68,8 @@ Set `package.json` to a higher semantic version than the one on `main`. The rele
 
 After the human merge, GitHub Actions validates the new `main` commit again. If validation passes, it creates a lightweight `v<version>` tag at that commit and publishes a GitHub Release with generated notes. Versions with a prerelease suffix such as `-alpha.2` are marked as prereleases. Label contributions with `enhancement`, `bug` or `documentation` to group the notes.
 
+The release workflow then opens a pull request from `main` into `dev` so a maintainer can bring the release merge into `dev`. **Merge that pull request with a merge commit, not squash**, so `main` becomes part of `dev`’s history. The `dev` ruleset allows both squash and merge commits for this reason; regular contribution PRs should still be squash-merged.
+
 ### Release binaries
 
 Ubuntu builds four archives for macOS and Linux on ARM64 and x64 using the Bun version pinned in `.github/workflows/ci.yml`. Each archive contains the executable `bloom` and `LICENSE`. The Linux builds require glibc. The macOS builds are ad-hoc signed with a checksum-pinned copy of rcodesign. They lack Apple Developer ID signing and notarization, so Gatekeeper may block downloaded binaries.
